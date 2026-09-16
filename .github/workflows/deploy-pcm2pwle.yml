@@ -32,32 +32,34 @@ jobs:
     - name: Checkout Code
       uses: actions/checkout@v6
 
-    - name: Install Dependencies (Linux)
-      if: runner.os == 'Linux'
+    - name: Install Dependencies
+      shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install -y libsndfile1-dev cmake
-
-    - name: Install Dependencies (macOS)
-      if: runner.os == 'macOS'
-      run: |
-        brew install libsndfile cmake
-
-    - name: Install Dependencies (Windows)
-      if: runner.os == 'Windows'
-      run: |
-        vcpkg install libsndfile:x64-windows
+        if [ "${{ runner.os }}" = "Windows" ]; then
+          vcpkg install libsndfile:x64-windows-static
+        elif [ "${{ runner.os }}" = "macOS" ]; then
+          vcpkg install libsndfile
+        else
+          vcpkg install libsndfile
+        fi
 
     - name: Configure CMake
       shell: bash
       run: |
+        TOOLCHAIN="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+        TRIPLET=""
         if [ "${{ runner.os }}" = "Windows" ]; then
-          TOOLCHAIN="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
-          cmake -B build -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN"
+           TRIPLET="x64-windows-static"
+        elif [ "${{ runner.os }}" = "macOS" ]; then
+           TRIPLET="arm64-osx"
         else
-          cmake -B build -DCMAKE_BUILD_TYPE=Release
+           TRIPLET="x64-linux"
         fi
+
+        cmake -B build -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
+          -DVCPKG_TARGET_TRIPLET="$TRIPLET" \
+          -DCMAKE_MSVC_RUNTIME_LIBRARY="MultiThreaded"
 
     - name: Build C++ Binary
       run: cmake --build build --config Release

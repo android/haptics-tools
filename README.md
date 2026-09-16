@@ -45,7 +45,15 @@ You can download the latest pre-compiled executables for your platform from the
 1. **Extract the archive:** Download the file for your platform and
    extract it. You will find the ready-to-use `pcm2pwle` (or `pcm2pwle.exe` on
    Windows) executable inside.
-2. **Run the tool:** You can open your terminal and run it directly from that
+2. **macOS Users:** Because the binaries are compiled automatically via GitHub
+   Actions rather than a notarized Apple Developer account, macOS Gatekeeper may
+   sandbox the executable or flag it as an "unidentified developer." To resolve
+   this, simply remove the quarantine attribute via your terminal after
+   extraction:
+   ```bash
+   xattr -d com.apple.quarantine pcm2pwle
+   ```
+3. **Run the tool:** You can open your terminal and run it directly from that
    folder.
 
 ---
