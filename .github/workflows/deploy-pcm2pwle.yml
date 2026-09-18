@@ -58,7 +58,8 @@ jobs:
 
         cmake -B build -DCMAKE_BUILD_TYPE=Release \
           -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
-          -DVCPKG_TARGET_TRIPLET="$TRIPLET"
+          -DVCPKG_TARGET_TRIPLET="$TRIPLET" \
+          -DCMAKE_MSVC_RUNTIME_LIBRARY="MultiThreaded"
 
     - name: Build C++ Binary
       run: cmake --build build --config Release
