@@ -3,14 +3,13 @@
 #include <string>
 #include <vector>
 
+#include "absl/flags/flag.h"
+#include "absl/flags/parse.h"
+#include "absl/flags/usage.h"
 #include "absl/log/initialize.h"
 #include "absl/log/log.h"
-#include "absl/flags/flag.h"
-#include "absl/flags/usage.h"
-#include "absl/flags/parse.h"
-
-
 #include "pcm2pwle/converter.h"
+#include "pcm2pwle/pcm_io.h"
 #include "pcm2pwle/visualizer.h"
 
 ABSL_FLAG(std::string, pcm, "", "Path to input PCM file (.wav or .ogg)");

@@ -36,11 +36,11 @@ jobs:
       shell: bash
       run: |
         if [ "${{ runner.os }}" = "Windows" ]; then
-          vcpkg install libsndfile:x64-windows-static
+          vcpkg install libsndfile:x64-windows-static abseil:x64-windows-static
         elif [ "${{ runner.os }}" = "macOS" ]; then
-          vcpkg install libsndfile
+          vcpkg install libsndfile abseil
         else
-          vcpkg install libsndfile
+          vcpkg install libsndfile abseil
         fi
 
     - name: Configure CMake

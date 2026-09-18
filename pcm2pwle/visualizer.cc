@@ -17,6 +17,7 @@
 #include "absl/log/log.h"
 #include "absl/strings/str_cat.h"
 #include "pcm2pwle/common_utils.h"
+#include "pcm2pwle/pcm_io.h"
 
 // clang-format off
 #define STB_IMAGE_WRITE_IMPLEMENTATION

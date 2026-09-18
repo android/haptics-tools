@@ -75,6 +75,7 @@ set(PCM2PWLE_SRCS
     pcm2pwle/dsp_utils.cc
     pcm2pwle/frequency_amplitude_extraction.cc
     pcm2pwle/pcm2pwle_cc.cc
+    pcm2pwle/pcm_io.cc
     pcm2pwle/preset_detection.cc
     pcm2pwle/visualizer.cc
 )

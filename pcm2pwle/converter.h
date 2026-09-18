@@ -29,8 +29,6 @@ RunPcmToHapticsConversion(const std::vector<double>& pcmRaw, int rate,
                           std::string_view pwleType,
                           const ConversionOptions& options);
 
-bool RunConversion(const ConversionOptions& options);
-
 }  // namespace pcm2pwle
 
 #endif  // THIRD_PARTY_ANDROID_HAPTICS_TOOLS_PCM2PWLE_CONVERTER_H_

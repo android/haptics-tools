@@ -1,14 +1,11 @@
 #include "pcm2pwle/converter.h"
 
-#include <iostream>
 #include <optional>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
-#include "absl/log/log.h"
 #include "pcm2pwle/beating_detection.h"
 #include "pcm2pwle/common_utils.h"
 #include "pcm2pwle/control_point_extraction.h"
@@ -74,22 +71,6 @@ RunPcmToHapticsConversion(const std::vector<double>& pcmRaw, int rate,
       CalculatePresetInsertPoints(pcmPreprocessedCopy, detectedPresets, rate);
 
   return {pwlePoints, presetInsertPoints};
-}
-
-bool RunConversion(const ConversionOptions& options) {
-  std::vector<double> data;
-  int sampleRate = 0;
-  if (!LoadPcmFile(options.pcmFile, &data, &sampleRate)) {
-    LOG(ERROR) << "Error loading PCM file: " << options.pcmFile;
-    return false;
-  }
-
-  auto [pwlePoints, presetInsertPoints] =
-      RunPcmToHapticsConversion(data, sampleRate, options.pwleType, options);
-
-  return !GeneratePwleJson(pwlePoints, options.pwleType, options.outputFile,
-                           "2.0", presetInsertPoints)
-              .empty();
 }
 
 }  // namespace pcm2pwle

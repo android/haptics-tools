@@ -56,9 +56,6 @@ struct PreprocessResult {
   std::vector<std::pair<double, double>> freqFittedDownsampled;
 };
 
-bool LoadPcmFile(const std::string& filePath, std::vector<double>* data,
-                 int* sampleRate);
-
 double PerceivedIntensity(double amp, double freq);
 
 std::vector<std::pair<int, int>> ZeroOutLowAmplitudeChunks(
