@@ -100,15 +100,15 @@ struct PresetEvent {
   double intensity;
 };
 
-std::string GeneratePwleJson(
+std::string GenerateHapticsXml(
     const std::vector<std::variant<BasicPwlePoint, AdvancedPwlePoint>>& points,
     std::string_view pwleType, const std::string& outputPath,
-    std::string_view jsonVersion = "2.0",
+    std::string_view xmlVersion = "2.0",
     const std::vector<std::pair<double, double>>& presetInsertPoints = {});
 
-bool ParseHapticsJson(const std::string& jsonPath,
-                      std::vector<std::vector<ControlPoint>>* envelopes,
-                      std::string* pwleType, std::vector<PresetEvent>* presets);
+bool ParseHapticsXml(const std::string& xmlPath,
+                     std::vector<std::vector<ControlPoint>>* envelopes,
+                     std::string* pwleType, std::vector<PresetEvent>* presets);
 
 }  // namespace pcm2pwle
 

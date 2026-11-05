@@ -18,6 +18,7 @@
 
 #include "absl/log/log.h"
 #include "absl/strings/numbers.h"
+#include "absl/strings/string_view.h"
 #include "pcm2pwle/dsp_utils.h"
 
 namespace pcm2pwle {
@@ -317,64 +318,53 @@ struct EventItem {
   double intensity;
 };
 
-static bool addPwleJsonEvent(std::ostringstream& oss,
-                             const std::vector<EventItem>& piece,
-                             std::string_view pwleType, double startTime,
-                             bool isFirst) {
-  if (piece.size() <= 1) return false;
-  if (!isFirst) {
-    oss << ",\n";
+static std::string formatFloat(double val) {
+  std::ostringstream ss;
+  ss << std::setprecision(16) << val;
+  std::string s = ss.str();
+  if (s.find('.') == std::string::npos && s.find('e') == std::string::npos &&
+      s.find('E') == std::string::npos) {
+    s += ".0";
   }
-  oss << "      {\n";
-  oss << "        \"startTimeMillis\": " << static_cast<int>(startTime)
-      << ",\n";
-  if (pwleType == "advanced_pwle") {
-    double initFreq = piece[1].advPoint->frequency;
-    oss << "        \"advancedEnvelope\": {\n";
-    oss << "          \"initialFrequency\": " << std::setprecision(16)
-        << initFreq << ",\n";
-    oss << "          \"controlPoint\": [\n";
-    for (size_t i = 1; i < piece.size(); ++i) {
-      const auto& p = *piece[i].advPoint;
-      oss << "            {\n";
-      oss << "              \"amplitude\": " << std::setprecision(16)
-          << p.amplitude << ",\n";
-      oss << "              \"frequencyHz\": " << std::setprecision(16)
-          << p.frequency << ",\n";
-      oss << "              \"durationMillis\": "
-          << static_cast<int>(p.duration) << "\n";
-      oss << "            }" << (i + 1 < piece.size() ? "," : "") << "\n";
-    }
-    oss << "          ]\n";
-    oss << "        }\n";
-  } else {
-    double initSharpness = piece[1].basicPoint->sharpness;
-    oss << "        \"basicEnvelope\": {\n";
-    oss << "          \"initialSharpness\": " << std::setprecision(16)
-        << initSharpness << ",\n";
-    oss << "          \"controlPoint\": [\n";
-    for (size_t i = 1; i < piece.size(); ++i) {
-      const auto& p = *piece[i].basicPoint;
-      oss << "            {\n";
-      oss << "              \"intensity\": " << std::setprecision(16)
-          << p.intensity << ",\n";
-      oss << "              \"sharpness\": " << std::setprecision(16)
-          << p.sharpness << ",\n";
-      oss << "              \"durationMillis\": "
-          << static_cast<int>(p.duration) << "\n";
-      oss << "            }" << (i + 1 < piece.size() ? "," : "") << "\n";
-    }
-    oss << "          ]\n";
-    oss << "        }\n";
-  }
-  oss << "      }";
-  return true;
+  return s;
 }
 
-std::string GeneratePwleJson(
+static void addPwleXmlEvent(std::ostringstream& oss,
+                            const std::vector<EventItem>& piece,
+                            std::string_view pwleType, double startTime) {
+  if (piece.size() <= 1) return;
+  oss << "    <event startTimeMillis=\"" << static_cast<int>(startTime)
+      << "\">\n";
+  if (pwleType == "advanced_pwle") {
+    double initFreq = piece[1].advPoint->frequency;
+    oss << "      <advancedEnvelope initialFrequency=\""
+        << formatFloat(initFreq) << "\">\n";
+    for (size_t i = 1; i < piece.size(); ++i) {
+      const auto& p = *piece[i].advPoint;
+      oss << "        <controlPoint amplitude=\"" << formatFloat(p.amplitude)
+          << "\" frequencyHz=\"" << formatFloat(p.frequency)
+          << "\" durationMillis=\"" << static_cast<int>(p.duration) << "\"/>\n";
+    }
+    oss << "      </advancedEnvelope>\n";
+  } else {
+    double initSharpness = piece[1].basicPoint->sharpness;
+    oss << "      <basicEnvelope initialSharpness=\""
+        << formatFloat(initSharpness) << "\">\n";
+    for (size_t i = 1; i < piece.size(); ++i) {
+      const auto& p = *piece[i].basicPoint;
+      oss << "        <controlPoint intensity=\"" << formatFloat(p.intensity)
+          << "\" sharpness=\"" << formatFloat(p.sharpness)
+          << "\" durationMillis=\"" << static_cast<int>(p.duration) << "\"/>\n";
+    }
+    oss << "      </basicEnvelope>\n";
+  }
+  oss << "    </event>\n";
+}
+
+std::string GenerateHapticsXml(
     const std::vector<std::variant<BasicPwlePoint, AdvancedPwlePoint>>& points,
     std::string_view pwleType, const std::string& outputPath,
-    std::string_view jsonVersion,
+    std::string_view xmlVersion,
     const std::vector<std::pair<double, double>>& presetInsertPoints) {
   std::vector<EventItem> events;
   double currTime = 0.0;
@@ -402,37 +392,24 @@ std::string GeneratePwleJson(
             });
 
   std::ostringstream oss;
-  oss << "{\n";
-  oss << "  \"version\": \"" << jsonVersion << "\",\n";
-  oss << "  \"hapticEffect\": {\n";
-  oss << "    \"events\": [\n";
+  oss << "<?xml version=\"1.0\" ?>\n";
+  oss << "<hapticPattern version=\"" << xmlVersion << "\">\n";
+  oss << "  <hapticEffect>\n";
 
   std::vector<EventItem> currentPiece;
   double lastPwleTime = 0.0;
-  bool firstEvent = true;
 
   for (const auto& ev : events) {
     if (ev.type == "preset") {
       if (!currentPiece.empty()) {
-        if (addPwleJsonEvent(oss, currentPiece, pwleType, lastPwleTime,
-                             firstEvent)) {
-          firstEvent = false;
-        }
+        addPwleXmlEvent(oss, currentPiece, pwleType, lastPwleTime);
         currentPiece.clear();
       }
-      if (!firstEvent) {
-        oss << ",\n";
-      }
-      oss << "      {\n";
-      oss << "        \"startTimeMillis\": " << static_cast<int>(ev.time)
-          << ",\n";
-      oss << "        \"preset\": {\n";
-      oss << "          \"presetEnum\": \"CLICK\",\n";
-      oss << "          \"intensity\": " << std::setprecision(16)
-          << ev.intensity << "\n";
-      oss << "        }\n";
-      oss << "      }";
-      firstEvent = false;
+      oss << "    <event startTimeMillis=\"" << static_cast<int>(ev.time)
+          << "\">\n";
+      oss << "      <preset presetEnum=\"CLICK\" intensity=\""
+          << formatFloat(ev.intensity) << "\"/>\n";
+      oss << "    </event>\n";
     } else {
       if (currentPiece.empty()) {
         lastPwleTime = ev.time;
@@ -450,337 +427,281 @@ std::string GeneratePwleJson(
   }
 
   if (!currentPiece.empty()) {
-    addPwleJsonEvent(oss, currentPiece, pwleType, lastPwleTime, firstEvent);
+    addPwleXmlEvent(oss, currentPiece, pwleType, lastPwleTime);
   }
 
-  oss << "\n    ]\n";
-  oss << "  }\n";
-  oss << "}\n";
+  oss << "  </hapticEffect>\n";
+  oss << "</hapticPattern>\n";
 
-  std::string jsonStr = oss.str();
+  std::string xmlStr = oss.str();
   if (!outputPath.empty()) {
     std::ofstream out(outputPath);
     if (!out.is_open()) {
       LOG(ERROR) << "Failed to open output file: " << outputPath;
       return "";
     }
-    out << jsonStr;
+    out << xmlStr;
     out.close();
-    LOG(INFO) << "Successfully wrote Haptics JSON to " << outputPath;
+    LOG(INFO) << "Successfully wrote Haptics XML to " << outputPath;
   }
-  return jsonStr;
+  return xmlStr;
 }
 
 namespace {
-struct JsonTok {
-  enum Type {
-    STRING,
-    NUMBER,
-    LBRACE,
-    RBRACE,
-    LBRACKET,
-    RBRACKET,
-    COLON,
-    COMMA,
-    TRUE_LIT,
-    FALSE_LIT,
-    NULL_LIT,
-    END_OF_FILE
-  };
-  Type type;
-  std::string str_val;
-  double num_val = 0.0;
+struct XmlAttr {
+  std::string key;
+  std::string val;
 };
 
-std::vector<JsonTok> tokenizeJson(const std::string& s) {
-  std::vector<JsonTok> toks;
+struct XmlTag {
+  std::string name;
+  bool is_closing = false;
+  bool is_self_closing = false;
+  std::vector<XmlAttr> attrs;
+
+  std::optional<std::string> GetAttrStr(std::string_view key) const {
+    for (const auto& a : attrs) {
+      if (a.key == key) return a.val;
+    }
+    return std::nullopt;
+  }
+
+  double GetAttrDouble(std::string_view key, double default_val = 0.0) const {
+    for (const auto& a : attrs) {
+      if (a.key == key) {
+        double v = default_val;
+        if (absl::SimpleAtod(a.val, &v)) return v;
+        return default_val;
+      }
+    }
+    return default_val;
+  }
+};
+
+std::vector<XmlTag> parseXmlTags(absl::string_view s) {
+  std::vector<XmlTag> tags;
   size_t i = 0;
   while (i < s.size()) {
-    char c = s[i];
-    if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
-      ++i;
-    } else if (c == '{') {
-      toks.push_back({JsonTok::LBRACE, "{", 0.0});
-      ++i;
-    } else if (c == '}') {
-      toks.push_back({JsonTok::RBRACE, "}", 0.0});
-      ++i;
-    } else if (c == '[') {
-      toks.push_back({JsonTok::LBRACKET, "[", 0.0});
-      ++i;
-    } else if (c == ']') {
-      toks.push_back({JsonTok::RBRACKET, "]", 0.0});
-      ++i;
-    } else if (c == ':') {
-      toks.push_back({JsonTok::COLON, ":", 0.0});
-      ++i;
-    } else if (c == ',') {
-      toks.push_back({JsonTok::COMMA, ",", 0.0});
-      ++i;
-    } else if (c == '"') {
-      ++i;
-      std::string str;
-      while (i < s.size() && s[i] != '"') {
-        if (s[i] == '\\' && i + 1 < s.size()) ++i;
-        str += s[i++];
-      }
-      if (i < s.size() && s[i] == '"') ++i;
-      toks.push_back({JsonTok::STRING, str, 0.0});
-    } else if ((c >= '0' && c <= '9') || c == '-' || c == '+') {
-      size_t start = i++;
-      while (i < s.size() &&
-             ((s[i] >= '0' && s[i] <= '9') || s[i] == '.' || s[i] == 'e' ||
-              s[i] == 'E' || s[i] == '-' || s[i] == '+')) {
-        ++i;
-      }
-      double val = 0.0;
-      if (!absl::SimpleAtod(absl::string_view(s).substr(start, i - start),
-                            &val)) {
-        // Fallback to 0.0 on parse error, mirroring original try/catch
-        // semantic.
-      }
-      toks.push_back({JsonTok::NUMBER, "", val});
-    } else if (s.compare(i, 4, "true") == 0) {
-      toks.push_back({JsonTok::TRUE_LIT, "true", 1.0});
-      i += 4;
-    } else if (s.compare(i, 5, "false") == 0) {
-      toks.push_back({JsonTok::FALSE_LIT, "false", 0.0});
-      i += 5;
-    } else if (s.compare(i, 4, "null") == 0) {
-      toks.push_back({JsonTok::NULL_LIT, "null", 0.0});
-      i += 4;
-    } else {
-      ++i;
+    size_t lt = s.find('<', i);
+    if (lt == std::string::npos) break;
+    if (s.compare(lt, 4, "<!--") == 0) {
+      size_t end_comment = s.find("-->", lt + 4);
+      if (end_comment == std::string::npos) break;
+      i = end_comment + 3;
+      continue;
     }
+    if (s.compare(lt, 2, "<?") == 0) {
+      size_t end_pi = s.find("?>", lt + 2);
+      if (end_pi == std::string::npos) break;
+      i = end_pi + 2;
+      continue;
+    }
+    if (s.compare(lt, 2, "<!") == 0) {
+      size_t gt = s.find('>', lt + 2);
+      if (gt == std::string::npos) break;
+      i = gt + 1;
+      continue;
+    }
+    size_t gt = lt + 1;
+    char quote = 0;
+    while (gt < s.size()) {
+      if (quote != 0) {
+        if (s[gt] == quote) quote = 0;
+      } else {
+        if (s[gt] == '"' || s[gt] == '\'') {
+          quote = s[gt];
+        } else if (s[gt] == '>') {
+          break;
+        }
+      }
+      ++gt;
+    }
+    if (gt >= s.size()) break;
+
+    XmlTag tag;
+    size_t p = lt + 1;
+    while (p < gt &&
+           (s[p] == ' ' || s[p] == '\t' || s[p] == '\n' || s[p] == '\r')) {
+      ++p;
+    }
+    if (p < gt && s[p] == '/') {
+      tag.is_closing = true;
+      ++p;
+      while (p < gt &&
+             (s[p] == ' ' || s[p] == '\t' || s[p] == '\n' || s[p] == '\r')) {
+        ++p;
+      }
+    }
+    size_t name_start = p;
+    while (p < gt && s[p] != ' ' && s[p] != '\t' && s[p] != '\n' &&
+           s[p] != '\r' && s[p] != '/') {
+      ++p;
+    }
+    std::string raw_name(s.substr(name_start, p - name_start));
+    size_t colon = raw_name.rfind(':');
+    tag.name =
+        (colon != std::string::npos) ? raw_name.substr(colon + 1) : raw_name;
+
+    while (p < gt) {
+      while (p < gt &&
+             (s[p] == ' ' || s[p] == '\t' || s[p] == '\n' || s[p] == '\r')) {
+        ++p;
+      }
+      if (p >= gt) break;
+      if (s[p] == '/') {
+        tag.is_self_closing = true;
+        ++p;
+        continue;
+      }
+      size_t k_start = p;
+      while (p < gt && s[p] != '=' && s[p] != ' ' && s[p] != '\t' &&
+             s[p] != '\n' && s[p] != '\r' && s[p] != '/') {
+        ++p;
+      }
+      std::string key(s.substr(k_start, p - k_start));
+      while (p < gt &&
+             (s[p] == ' ' || s[p] == '\t' || s[p] == '\n' || s[p] == '\r')) {
+        ++p;
+      }
+      std::string val;
+      if (p < gt && s[p] == '=') {
+        ++p;
+        while (p < gt &&
+               (s[p] == ' ' || s[p] == '\t' || s[p] == '\n' || s[p] == '\r')) {
+          ++p;
+        }
+        if (p < gt && (s[p] == '"' || s[p] == '\'')) {
+          char q = s[p++];
+          size_t v_start = p;
+          while (p < gt && s[p] != q) ++p;
+          val = std::string(s.substr(v_start, p - v_start));
+          if (p < gt && s[p] == q) ++p;
+        } else {
+          size_t v_start = p;
+          while (p < gt && s[p] != ' ' && s[p] != '\t' && s[p] != '\n' &&
+                 s[p] != '\r' && s[p] != '/') {
+            ++p;
+          }
+          val = std::string(s.substr(v_start, p - v_start));
+        }
+      }
+      if (!key.empty()) {
+        tag.attrs.push_back({key, val});
+      }
+    }
+    if (!tag.name.empty()) {
+      tags.push_back(std::move(tag));
+    }
+    i = gt + 1;
   }
-  toks.push_back({JsonTok::END_OF_FILE, "", 0.0});
-  return toks;
+  return tags;
 }
 }  // namespace
 
-bool ParseHapticsJson(const std::string& jsonPath,
-                      std::vector<std::vector<ControlPoint>>* envelopes,
-                      std::string* pwleType,
-                      std::vector<PresetEvent>* presets) {
-  std::ifstream in(jsonPath);
+bool ParseHapticsXml(const std::string& xmlPath,
+                     std::vector<std::vector<ControlPoint>>* envelopes,
+                     std::string* pwleType, std::vector<PresetEvent>* presets) {
+  std::ifstream in(xmlPath);
   if (!in.is_open()) return false;
   std::string content((std::istreambuf_iterator<char>(in)),
                       std::istreambuf_iterator<char>());
   in.close();
 
-  auto toks = tokenizeJson(content);
-  size_t idx = 0;
-
+  auto tags = parseXmlTags(content);
   envelopes->clear();
   presets->clear();
   *pwleType = "";
 
-  while (idx < toks.size() && toks[idx].type != JsonTok::END_OF_FILE) {
-    if (toks[idx].type == JsonTok::STRING && toks[idx].str_val == "events") {
-      ++idx;
-      if (idx < toks.size() && toks[idx].type == JsonTok::COLON) ++idx;
-      if (idx < toks.size() && toks[idx].type == JsonTok::LBRACKET) {
-        ++idx;
-        while (idx < toks.size() && toks[idx].type != JsonTok::RBRACKET) {
-          if (toks[idx].type == JsonTok::LBRACE) {
-            ++idx;
-            double startTime = 0.0;
-            std::string eventType = "";
-            double initialSharpness = 0.0;
-            double initialFreq = 0.0;
-            std::vector<ControlPoint> currentEnv;
-            std::string presetEnum = "";
-            double presetIntensity = 1.0;
+  bool inEvent = false;
+  double startTime = 0.0;
+  double currTime = 0.0;
+  std::string activeEnvType = "";
+  std::vector<ControlPoint> currentEnv;
 
-            while (idx < toks.size() && toks[idx].type != JsonTok::RBRACE) {
-              if (toks[idx].type == JsonTok::STRING) {
-                const std::string& key = toks[idx].str_val;
-                ++idx;
-                if (idx < toks.size() && toks[idx].type == JsonTok::COLON) {
-                  ++idx;
-                }
-                if (key == "startTimeMillis") {
-                  if (idx < toks.size() && toks[idx].type == JsonTok::NUMBER) {
-                    startTime = toks[idx].num_val;
-                    ++idx;
-                  }
-                } else if (key == "basicEnvelope") {
-                  eventType = "basic";
-                  *pwleType = "basic_pwle";
-                  if (idx < toks.size() && toks[idx].type == JsonTok::LBRACE) {
-                    ++idx;
-                    while (idx < toks.size() &&
-                           toks[idx].type != JsonTok::RBRACE) {
-                      if (toks[idx].type == JsonTok::STRING &&
-                          toks[idx].str_val == "initialSharpness") {
-                        idx += 2;
-                        if (idx < toks.size() &&
-                            toks[idx].type == JsonTok::NUMBER) {
-                          initialSharpness = toks[idx].num_val;
-                          ++idx;
-                        }
-                      } else if (toks[idx].type == JsonTok::STRING &&
-                                 toks[idx].str_val == "controlPoint") {
-                        idx += 2;
-                        if (idx < toks.size() &&
-                            toks[idx].type == JsonTok::LBRACKET) {
-                          ++idx;
-                          double currTime = startTime;
-                          ControlPoint initPt;
-                          initPt.time = startTime;
-                          initPt.amplitude = 0.0;
-                          initPt.frequency = SharpnessToFreq(initialSharpness);
-                          currentEnv.push_back(initPt);
-
-                          while (idx < toks.size() &&
-                                 toks[idx].type != JsonTok::RBRACKET) {
-                            if (toks[idx].type == JsonTok::LBRACE) {
-                              ++idx;
-                              double intensity = 0.0;
-                              double sharpness = 0.0;
-                              double duration = 0.0;
-                              while (idx < toks.size() &&
-                                     toks[idx].type != JsonTok::RBRACE) {
-                                if (toks[idx].type == JsonTok::STRING) {
-                                  const std::string& cpKey = toks[idx].str_val;
-                                  idx += 2;
-                                  if (cpKey == "intensity") {
-                                    intensity = toks[idx].num_val;
-                                    ++idx;
-                                  } else if (cpKey == "sharpness") {
-                                    sharpness = toks[idx].num_val;
-                                    ++idx;
-                                  } else if (cpKey == "durationMillis") {
-                                    duration = toks[idx].num_val;
-                                    ++idx;
-                                  }
-                                } else {
-                                  ++idx;
-                                }
-                              }
-                              currTime += duration;
-                              ControlPoint cp;
-                              cp.time = currTime;
-                              cp.amplitude = intensity;
-                              cp.frequency = SharpnessToFreq(sharpness);
-                              currentEnv.push_back(cp);
-                            }
-                            ++idx;
-                          }
-                        }
-                      } else {
-                        ++idx;
-                      }
-                    }
-                  }
-                } else if (key == "advancedEnvelope") {
-                  eventType = "advanced";
-                  *pwleType = "advanced_pwle";
-                  if (idx < toks.size() && toks[idx].type == JsonTok::LBRACE) {
-                    ++idx;
-                    while (idx < toks.size() &&
-                           toks[idx].type != JsonTok::RBRACE) {
-                      if (toks[idx].type == JsonTok::STRING &&
-                          toks[idx].str_val == "initialFrequency") {
-                        idx += 2;
-                        if (idx < toks.size() &&
-                            toks[idx].type == JsonTok::NUMBER) {
-                          initialFreq = toks[idx].num_val;
-                          ++idx;
-                        }
-                      } else if (toks[idx].type == JsonTok::STRING &&
-                                 toks[idx].str_val == "controlPoint") {
-                        idx += 2;
-                        if (idx < toks.size() &&
-                            toks[idx].type == JsonTok::LBRACKET) {
-                          ++idx;
-                          double currTime = startTime;
-                          ControlPoint initPt;
-                          initPt.time = startTime;
-                          initPt.amplitude = 0.0;
-                          initPt.frequency = initialFreq;
-                          currentEnv.push_back(initPt);
-
-                          while (idx < toks.size() &&
-                                 toks[idx].type != JsonTok::RBRACKET) {
-                            if (toks[idx].type == JsonTok::LBRACE) {
-                              ++idx;
-                              double amplitude = 0.0;
-                              double freq = 0.0;
-                              double duration = 0.0;
-                              while (idx < toks.size() &&
-                                     toks[idx].type != JsonTok::RBRACE) {
-                                if (toks[idx].type == JsonTok::STRING) {
-                                  const std::string& cpKey = toks[idx].str_val;
-                                  idx += 2;
-                                  if (cpKey == "amplitude") {
-                                    amplitude = toks[idx].num_val;
-                                    ++idx;
-                                  } else if (cpKey == "frequencyHz") {
-                                    freq = toks[idx].num_val;
-                                    ++idx;
-                                  } else if (cpKey == "durationMillis") {
-                                    duration = toks[idx].num_val;
-                                    ++idx;
-                                  }
-                                } else {
-                                  ++idx;
-                                }
-                              }
-                              currTime += duration;
-                              ControlPoint cp;
-                              cp.time = currTime;
-                              cp.amplitude = amplitude;
-                              cp.frequency = freq;
-                              currentEnv.push_back(cp);
-                            }
-                            ++idx;
-                          }
-                        }
-                      } else {
-                        ++idx;
-                      }
-                    }
-                  }
-                } else if (key == "preset") {
-                  eventType = "preset";
-                  if (idx < toks.size() && toks[idx].type == JsonTok::LBRACE) {
-                    ++idx;
-                    while (idx < toks.size() &&
-                           toks[idx].type != JsonTok::RBRACE) {
-                      if (toks[idx].type == JsonTok::STRING) {
-                        const std::string& pKey = toks[idx].str_val;
-                        idx += 2;
-                        if (pKey == "presetEnum") {
-                          presetEnum = toks[idx].str_val;
-                          ++idx;
-                        } else if (pKey == "intensity") {
-                          presetIntensity = toks[idx].num_val;
-                          ++idx;
-                        }
-                      } else {
-                        ++idx;
-                      }
-                    }
-                  }
-                } else {
-                  ++idx;
-                }
-              } else {
-                ++idx;
-              }
-            }
-            if (eventType == "basic" || eventType == "advanced") {
-              envelopes->push_back(currentEnv);
-            } else if (eventType == "preset") {
-              presets->push_back({startTime, presetEnum, presetIntensity});
-            }
-          }
-          ++idx;
+  for (const auto& tag : tags) {
+    if (tag.name == "event") {
+      if (tag.is_closing) {
+        inEvent = false;
+        activeEnvType = "";
+        currentEnv.clear();
+      } else if (!tag.is_self_closing) {
+        inEvent = true;
+        activeEnvType = "";
+        currentEnv.clear();
+        startTime = tag.GetAttrDouble("startTimeMillis", 0.0);
+      }
+    } else if (inEvent && tag.name == "basicEnvelope") {
+      if (tag.is_closing) {
+        if (activeEnvType == "basic") {
+          envelopes->push_back(currentEnv);
+          currentEnv.clear();
+          activeEnvType = "";
+        }
+      } else {
+        *pwleType = "basic_pwle";
+        double initialSharpness = tag.GetAttrDouble("initialSharpness", 0.0);
+        currentEnv.clear();
+        ControlPoint initPt;
+        initPt.time = startTime;
+        initPt.amplitude = 0.0;
+        initPt.frequency = SharpnessToFreq(initialSharpness);
+        currentEnv.push_back(initPt);
+        currTime = startTime;
+        if (tag.is_self_closing) {
+          envelopes->push_back(currentEnv);
+          currentEnv.clear();
+        } else {
+          activeEnvType = "basic";
         }
       }
-    } else {
-      ++idx;
+    } else if (inEvent && tag.name == "advancedEnvelope") {
+      if (tag.is_closing) {
+        if (activeEnvType == "advanced") {
+          envelopes->push_back(currentEnv);
+          currentEnv.clear();
+          activeEnvType = "";
+        }
+      } else {
+        *pwleType = "advanced_pwle";
+        double initialFreq = tag.GetAttrDouble("initialFrequency", 0.0);
+        currentEnv.clear();
+        ControlPoint initPt;
+        initPt.time = startTime;
+        initPt.amplitude = 0.0;
+        initPt.frequency = initialFreq;
+        currentEnv.push_back(initPt);
+        currTime = startTime;
+        if (tag.is_self_closing) {
+          envelopes->push_back(currentEnv);
+          currentEnv.clear();
+        } else {
+          activeEnvType = "advanced";
+        }
+      }
+    } else if (inEvent && !tag.is_closing && tag.name == "controlPoint") {
+      double duration = tag.GetAttrDouble("durationMillis", 0.0);
+      currTime += duration;
+      if (activeEnvType == "basic") {
+        double intensity = tag.GetAttrDouble("intensity", 0.0);
+        double sharpness = tag.GetAttrDouble("sharpness", 0.0);
+        ControlPoint cp;
+        cp.time = currTime;
+        cp.amplitude = intensity;
+        cp.frequency = SharpnessToFreq(sharpness);
+        currentEnv.push_back(cp);
+      } else if (activeEnvType == "advanced") {
+        double amplitude = tag.GetAttrDouble("amplitude", 0.0);
+        double freq = tag.GetAttrDouble("frequencyHz", 0.0);
+        ControlPoint cp;
+        cp.time = currTime;
+        cp.amplitude = amplitude;
+        cp.frequency = freq;
+        currentEnv.push_back(cp);
+      }
+    } else if (inEvent && !tag.is_closing && tag.name == "preset") {
+      std::string presetEnum = tag.GetAttrStr("presetEnum").value_or("");
+      double presetIntensity = tag.GetAttrDouble("intensity", 1.0);
+      presets->push_back({startTime, presetEnum, presetIntensity});
     }
   }
 

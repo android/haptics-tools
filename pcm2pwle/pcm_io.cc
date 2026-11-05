@@ -55,8 +55,8 @@ bool RunConversion(const ConversionOptions& options) {
   auto [pwlePoints, presetInsertPoints] =
       RunPcmToHapticsConversion(data, sampleRate, options.pwleType, options);
 
-  return !GeneratePwleJson(pwlePoints, options.pwleType, options.outputFile,
-                           "2.0", presetInsertPoints)
+  return !GenerateHapticsXml(pwlePoints, options.pwleType, options.outputFile,
+                             "2.0", presetInsertPoints)
               .empty();
 }
 

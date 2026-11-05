@@ -290,8 +290,8 @@ bool RunVisualization(const VisualizerOptions& options) {
   std::vector<double> pcmReconstructed;
 
   if (!options.pwleFile.empty()) {
-    if (!ParseHapticsJson(options.pwleFile, &envelopes, &pwleType, &presets)) {
-      LOG(ERROR) << "Failed to parse JSON: " << options.pwleFile;
+    if (!ParseHapticsXml(options.pwleFile, &envelopes, &pwleType, &presets)) {
+      LOG(ERROR) << "Failed to parse XML: " << options.pwleFile;
       return false;
     }
     std::vector<ControlPoint> flatPoints;
@@ -518,7 +518,7 @@ bool RunVisualization(const VisualizerOptions& options) {
         << "\" fill=\"#fcfcfc\" stroke=\"#ccc\"/>\n";
     DrawMarkers(yOff, 2);
 
-    std::string title2 = absl::StrCat("Haptics JSON (", pwleType, ")");
+    std::string title2 = absl::StrCat("Haptics XML (", pwleType, ")");
     int len2 = title2.length() * 8;
     DrawText(pixels, width, height, padL + plotW / 2 - len2 / 2, yOff + 15,
              title2, 50, 50, 50);

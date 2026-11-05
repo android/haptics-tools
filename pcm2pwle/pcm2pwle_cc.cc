@@ -14,7 +14,7 @@
 
 ABSL_FLAG(std::string, pcm, "", "Path to input PCM file (.wav or .ogg)");
 ABSL_FLAG(std::string, output, "",
-          "Path to output PWLE JSON or visualization file");
+          "Path to output Haptics XML or visualization file");
 ABSL_FLAG(std::string, pwle_type, "basic_pwle",
           "Type of PWLE to generate (basic_pwle or advanced_pwle)");
 ABSL_FLAG(double, crop_s, -1.0,
@@ -30,7 +30,7 @@ ABSL_FLAG(
 ABSL_FLAG(double, preset_freq_threshold, 100.0,
           "Frequency threshold above which a pulse is considered a click "
           "rather than a thud");
-ABSL_FLAG(std::string, pwle, "", "Path to PWLE JSON file for visualization");
+ABSL_FLAG(std::string, pwle, "", "Path to Haptics XML file for visualization");
 ABSL_FLAG(std::string, xml, "", "Alias for --pwle");
 ABSL_FLAG(int, sample_rate, 0, "Sample rate override for visualization");
 ABSL_FLAG(std::vector<std::string>, freq_profile, {},

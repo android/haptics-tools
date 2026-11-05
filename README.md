@@ -73,10 +73,10 @@ output.
 #### Basic Examples
 ```bash
 # Convert using the default Basic PWLE format
-$ ./pcm2pwle convert --pcm wav_files/effect.wav --output result_basic.json
+$ ./pcm2pwle convert --pcm wav_files/effect.wav --output result_basic.xml
 
 # Convert using the Advanced PWLE format
-$ ./pcm2pwle convert --pcm ogg_files/bumps.ogg --output result_advanced.json \
+$ ./pcm2pwle convert --pcm ogg_files/bumps.ogg --output result_advanced.xml \
     --pwle_type advanced_pwle
 ```
 
@@ -109,10 +109,10 @@ and the reconstructed waveform.
 $ ./pcm2pwle visualize --pcm wav_files/effect.wav --output vis.png
 
 # View converted PWLE / presets and how they reconstruct into a waveform
-$ ./pcm2pwle visualize --pwle result.json --output vis.png
+$ ./pcm2pwle visualize --pwle result.xml --output vis.png
 
 # Compare the original PCM directly against the PWLE / presets reconstruction
-$ ./pcm2pwle visualize --pcm wav_files/effect.wav --pwle result.json \
+$ ./pcm2pwle visualize --pcm wav_files/effect.wav --pwle result.xml \
     --output vis.png
 ```
 
