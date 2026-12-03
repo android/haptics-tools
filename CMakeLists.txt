@@ -90,7 +90,7 @@ target_include_directories(pcm2pwle PRIVATE
     ${SndFile_INCLUDE_DIRS}
 )
 
-target_link_libraries(pcm2pwle PRIVATE absl::strings absl::log absl::flat_hash_map absl::flags absl::flags_parse absl::log_initialize)
+target_link_libraries(pcm2pwle PRIVATE absl::strings absl::log absl::flat_hash_map absl::flags absl::flags_config absl::flags_parse absl::log_initialize)
 
 if(TARGET SndFile::sndfile)
   target_link_libraries(pcm2pwle PRIVATE SndFile::sndfile)

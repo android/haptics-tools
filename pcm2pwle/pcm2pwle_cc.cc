@@ -6,8 +6,11 @@
 #include "absl/flags/flag.h"
 #include "absl/flags/parse.h"
 #include "absl/flags/usage.h"
+#include "absl/flags/usage_config.h"
 #include "absl/log/initialize.h"
 #include "absl/log/log.h"
+#include "absl/strings/match.h"
+#include "absl/strings/string_view.h"
 #include "pcm2pwle/converter.h"
 #include "pcm2pwle/pcm_io.h"
 #include "pcm2pwle/visualizer.h"
@@ -33,10 +36,30 @@ ABSL_FLAG(double, preset_freq_threshold, 100.0,
 ABSL_FLAG(std::string, pwle, "", "Path to Haptics XML file for visualization");
 ABSL_FLAG(std::string, xml, "", "Alias for --pwle");
 ABSL_FLAG(int, sample_rate, 0, "Sample rate override for visualization");
-ABSL_FLAG(std::vector<std::string>, freq_profile, {},
+ABSL_FLAG(std::vector<std::string>, freq_profile,
+          std::vector<std::string>({"50", "136", "174"}),
           "Comma-separated frequency profile: min,resonant,max");
 
 int main(int argc, char* argv[]) {
+  absl::FlagsUsageConfig usage_config;
+  usage_config.normalize_filename = [](absl::string_view filename) {
+    auto pos = filename.find_last_of("\\/");
+    if (pos != absl::string_view::npos) {
+      filename.remove_prefix(pos + 1);
+    }
+    if (filename == "pcm2pwle_cc.cc") {
+      return std::string("pcm2pwle");
+    }
+    return std::string(filename);
+  };
+  auto is_pcm2pwle_file = [](absl::string_view filename) {
+    return filename == "pcm2pwle" ||
+           absl::StrContains(filename, "pcm2pwle_cc.cc");
+  };
+  usage_config.contains_help_flags = is_pcm2pwle_file;
+  usage_config.contains_helpshort_flags = is_pcm2pwle_file;
+  usage_config.contains_helppackage_flags = is_pcm2pwle_file;
+  absl::SetFlagsUsageConfig(usage_config);
   absl::SetProgramUsageMessage(
       "Usage:\n"
       "  pcm2pwle convert --pcm=<path> --output=<path> [options]\n"

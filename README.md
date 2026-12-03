@@ -91,11 +91,11 @@ $ ./pcm2pwle convert --pcm ogg_files/bumps.ogg --output result_advanced.xml \
 
 #### Advanced Tuning Flags
 You can tweak the conversion algorithm using various flags. Use
-`./pcm2pwle convert --help` to see all available options.
+`./pcm2pwle --help` to see all available options.
 
-*   `--freq_profile`: A tuple of minimum, resonant, and maximum frequencies of
-    the design device. Defaults to `50 136 174`. Used for `basic_pwle`
-    sharpness mapping.
+*   `--freq_profile`: Comma-separated minimum, resonant, and maximum frequencies
+    of the design device (`min,resonant,max`). Defaults to `50,136,174`. Used
+    for `basic_pwle` sharpness mapping.
 *   `--amp_ratio_threshold`: the amplitude threshold ratio used in preset
     detection. Defaults to `0.05`.
 
