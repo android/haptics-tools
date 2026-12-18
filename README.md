@@ -8,7 +8,7 @@ based haptics format, and visualizing the conversion results.
 ## Background
 
 **PCM ([Pulse-Code Modulation](https://en.wikipedia.org/wiki/Pulse-code_modulation))**
-haptic effects is a low-level digital representation of a haptic waveform that
+is a low-level digital representation of a haptic waveform that
 specifies the exact value of every sample for the haptic module input signal.
 PCM effects are highly dependent on specific hardware and are difficult to port
 across different devices.
@@ -19,8 +19,8 @@ Each point specifies a target amplitude/intensity and frequency/sharpness at a
 particular point in time. The device's Haptics HAL uses these control points to
 generate a waveform optimized for its specific hardware capabilities.
 
-**Preset (formerly known as short primitive)** is a short, precisely damped
-physical impulses. They are pre-compiled, hardware-optimized haptic effect
+**Presets (formerly known as short primitives)** are short, precisely damped
+physical impulses. They are pre-compiled, hardware-optimized haptic effects
 stored directly in the haptic chip's firmware.
 
 This toolkit converts arbitrary PCM haptic effects into the PWLE + preset based
@@ -36,9 +36,9 @@ You can download the latest pre-compiled executables for your platform from the
 
 | Platform | Download |
 | :--- | :--- |
-| **Linux** | [Download for Linux](https://github.com/android/haptics-tools/releases/latest/download/pcm2pwle-linux.tar.gz) |
-| **Windows** | [Download for Windows](https://github.com/android/haptics-tools/releases/latest/download/pcm2pwle-windows.zip) |
-| **macOS** | [Download for macOS](https://github.com/android/haptics-tools/releases/latest/download/pcm2pwle-macos.tar.gz) |
+| **Linux (x86_64)** | [Download for Linux](https://github.com/android/haptics-tools/releases/latest/download/pcm2pwle-linux.tar.gz) |
+| **Windows (x86_64)** | [Download for Windows](https://github.com/android/haptics-tools/releases/latest/download/pcm2pwle-windows.zip) |
+| **macOS (Apple Silicon / arm64)** | [Download for macOS](https://github.com/android/haptics-tools/releases/latest/download/pcm2pwle-macos.tar.gz) |
 
 ### Installation & Setup
 
@@ -85,7 +85,7 @@ $ ./pcm2pwle convert --pcm ogg_files/bumps.ogg --output result_advanced.xml \
 *   `basic_pwle` (Default): Outputs control points as (`sharpness`,
     `intensity`, `duration`). PCM amplitude is mapped to intensity. PCM
     frequency is mapped to sharpness based on the `--freq_profile` of the device
-    that the PCM is designed for,.
+    that the PCM is designed for.
 *   `advanced_pwle`: Outputs control points as (`frequency`, `amplitude`,
     `duration`). PCM data is mapped directly.
 
@@ -96,7 +96,7 @@ You can tweak the conversion algorithm using various flags. Use
 *   `--freq_profile`: Comma-separated minimum, resonant, and maximum frequencies
     of the design device (`min,resonant,max`). Defaults to `50,136,174`. Used
     for `basic_pwle` sharpness mapping.
-*   `--amp_ratio_threshold`: the amplitude threshold ratio used in preset
+*   `--amp_ratio_threshold`: The amplitude threshold ratio used in preset
     detection. Defaults to `0.05`.
 
 ### 2. Visualizing Haptics
@@ -124,13 +124,12 @@ $ ./pcm2pwle visualize --pcm wav_files/effect.wav --pwle result.xml \
 The tool will emit `WARNING` logs if it encounters waveforms that cannot be
 accurately represented in the PWLE format:
 
-*   **Dense modulation**: If the PCM effect has an amplitude modulation too
-    dense, it will be rejected due to large temporal distortion; if the PCM
-    effect has a frequency modulation too dense, large modulation distortion may
-    occur, and the tool gives a warning.
+*   **Dense modulation**: If the PCM effect has amplitude or frequency
+    modulation that is too dense, large temporal or modulation distortion may
+    occur; the tool emits a warning while still generating the output.
 *   **Frequency Below Hardware Limits**: PCM effects with low frequencies
     (< 25 Hz) are not recommended as input, as they generally fall below the
     supported frequency range of standard actuator hardware.
 *   **High-Frequency Beating**: Beating effects where the modulation frequency
-    exceeds `1000 / (2 * `[`min_duration`](https://developer.android.com/reference/android/os/vibrator/VibratorEnvelopeEffectInfo#getMinControlPointDurationMillis())`)` does not
-    fit well by PWLE.
+    exceeds `1000 / (2 * `[`min_duration`](https://developer.android.com/reference/android/os/vibrator/VibratorEnvelopeEffectInfo#getMinControlPointDurationMillis())`)` are not
+    well represented by PWLE.

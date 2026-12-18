@@ -138,7 +138,7 @@ bool RemoveControlPoints(const ControlPoint& currentPointRdp,
     return false;
   }
 
-  if (pwleType == "advanced_pwle" || pwleType == "advanced") {
+  if (pwleType == "advanced_pwle") {
     if (!currentPointRdp.frequency.has_value()) {
       double curAmp = currentPointRdp.amplitude.value();
       double lastAmp = lastKeptPoint.amplitude.value_or(0.0);
@@ -325,7 +325,7 @@ std::vector<ControlPoint> CombineAmpFreqPointsSelective(
 
           double curFreqPInt = curAmp;
           double prevKeptPInt = prevKeptPoint.amplitude.value_or(0.0);
-          if (pwleType == "advanced_pwle" || pwleType == "advanced") {
+          if (pwleType == "advanced_pwle") {
             curFreqPInt = PerceivedIntensity(curAmp, curFreq);
             prevKeptPInt = PerceivedIntensity(
                 prevKeptPoint.amplitude.value_or(0.0), prevKeptFreq);

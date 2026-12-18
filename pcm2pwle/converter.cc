@@ -56,7 +56,7 @@ RunPcmToHapticsConversion(const std::vector<double>& pcmRaw, int rate,
 
   std::vector<std::variant<BasicPwlePoint, AdvancedPwlePoint>> pwlePoints;
   if (pwleType == "advanced_pwle") {
-    auto advPoints = GenerateAdvancedPwle(controlPoints);
+    auto advPoints = GenerateAdvancedPwle(controlPoints, options.freqProfile);
     for (const auto& p : advPoints) {
       pwlePoints.push_back(p);
     }

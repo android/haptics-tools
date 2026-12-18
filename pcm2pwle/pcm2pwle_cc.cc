@@ -1,27 +1,32 @@
-#include <cstdlib>
+#include <cmath>
 #include <iostream>
 #include <string>
 #include <vector>
 
+#include "absl/base/log_severity.h"
 #include "absl/flags/flag.h"
 #include "absl/flags/parse.h"
 #include "absl/flags/usage.h"
 #include "absl/flags/usage_config.h"
+#include "absl/log/globals.h"
 #include "absl/log/initialize.h"
 #include "absl/log/log.h"
 #include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/string_view.h"
+#include "pcm2pwle/common_utils.h"
 #include "pcm2pwle/converter.h"
 #include "pcm2pwle/pcm_io.h"
 #include "pcm2pwle/visualizer.h"
 
 ABSL_FLAG(std::string, pcm, "", "Path to input PCM file (.wav or .ogg)");
 ABSL_FLAG(std::string, output, "",
-          "Path to output Haptics XML or visualization file");
+          "Output file path: Haptics XML for convert; .png, .jpg/.jpeg, or "
+          ".svg for visualize, defaulting to .png");
 ABSL_FLAG(std::string, pwle_type, "basic_pwle",
           "Type of PWLE to generate (basic_pwle or advanced_pwle)");
 ABSL_FLAG(double, crop_s, -1.0,
-          "Time in seconds to crop the beginning of the file");
+          "Duration in seconds to keep from the beginning of the file");
 ABSL_FLAG(double, error_threshold, 0.01,
           "Error threshold for PWLE RDP extraction");
 ABSL_FLAG(
@@ -31,14 +36,44 @@ ABSL_FLAG(
     double, amp_ratio_threshold, 0.05,
     "Amplitude ratio threshold against absolute max required for a pulse");
 ABSL_FLAG(double, preset_freq_threshold, 100.0,
-          "Frequency threshold above which a pulse is considered a click "
-          "rather than a thud");
+          "Frequency threshold in Hz above which a pulse is detected as a "
+          "CLICK preset");
 ABSL_FLAG(std::string, pwle, "", "Path to Haptics XML file for visualization");
 ABSL_FLAG(std::string, xml, "", "Alias for --pwle");
 ABSL_FLAG(int, sample_rate, 0, "Sample rate override for visualization");
 ABSL_FLAG(std::vector<std::string>, freq_profile,
           std::vector<std::string>({"50", "136", "174"}),
-          "Comma-separated frequency profile: min,resonant,max");
+          "Comma-separated frequency profile in Hz: min,resonant,max, where "
+          "0 < min <= resonant <= max");
+
+namespace {
+
+bool ParseFreqProfileFlag(const std::vector<std::string>& prof,
+                          pcm2pwle::FreqProfileObject* freqProfile) {
+  if (prof.empty()) return true;
+  if (prof.size() != 3) {
+    LOG(ERROR) << "--freq_profile must have exactly 3 comma-separated "
+                  "numbers (min,resonant,max).\n";
+    return false;
+  }
+  double min = 0.0;
+  double res = 0.0;
+  double max = 0.0;
+  if (!absl::SimpleAtod(prof[0], &min) || !absl::SimpleAtod(prof[1], &res) ||
+      !absl::SimpleAtod(prof[2], &max) || !std::isfinite(min) ||
+      !std::isfinite(res) || !std::isfinite(max) || min <= 0.0 || min > res ||
+      res > max) {
+    LOG(ERROR) << "Invalid --freq_profile: values must be finite positive "
+                  "numbers with 0 < min <= resonant <= max.\n";
+    return false;
+  }
+  freqProfile->minFrequencyHz = min;
+  freqProfile->resonantFrequencyHz = res;
+  freqProfile->maxFrequencyHz = max;
+  return true;
+}
+
+}  // namespace
 
 int main(int argc, char* argv[]) {
   absl::FlagsUsageConfig usage_config;
@@ -65,6 +100,7 @@ int main(int argc, char* argv[]) {
       "  pcm2pwle convert --pcm=<path> --output=<path> [options]\n"
       "  pcm2pwle visualize --output=<path> [--pcm=<path>] [--pwle=<path>] [options]");
   absl::InitializeLog();
+  absl::SetStderrThreshold(absl::LogSeverityAtLeast::kWarning);
   std::vector<char*> positional_args = absl::ParseCommandLine(argc, argv);
 
   if (positional_args.size() < 2) {
@@ -90,6 +126,10 @@ int main(int argc, char* argv[]) {
       options.sampleRate = sr;
     }
     options.cropS = absl::GetFlag(FLAGS_crop_s);
+    if (!ParseFreqProfileFlag(absl::GetFlag(FLAGS_freq_profile),
+                              &options.freqProfile)) {
+      return 1;
+    }
 
     if (options.outputFile.empty()) {
       LOG(ERROR) << "--output is required for visualize.\n";
@@ -117,36 +157,16 @@ int main(int argc, char* argv[]) {
   options.ampRatioThreshold = absl::GetFlag(FLAGS_amp_ratio_threshold);
   options.presetFreqThreshold = absl::GetFlag(FLAGS_preset_freq_threshold);
 
-  std::vector<std::string> prof = absl::GetFlag(FLAGS_freq_profile);
-  if (!prof.empty()) {
-    if (prof.size() == 3) {
-      char* end;
-      double min = std::strtod(prof[0].c_str(), &end);
-      if (end == prof[0].c_str()) {
-        LOG(ERROR) << "Invalid float in freq_profile\n";
-        return 1;
-      }
+  if (options.pwleType != "basic_pwle" &&
+      options.pwleType != "advanced_pwle") {
+    LOG(ERROR) << "Invalid --pwle_type: '" << options.pwleType
+               << "'. Must be 'basic_pwle' or 'advanced_pwle'.\n";
+    return 1;
+  }
 
-      double res = std::strtod(prof[1].c_str(), &end);
-      if (end == prof[1].c_str()) {
-        LOG(ERROR) << "Invalid float in freq_profile\n";
-        return 1;
-      }
-
-      double max = std::strtod(prof[2].c_str(), &end);
-      if (end == prof[2].c_str()) {
-        LOG(ERROR) << "Invalid float in freq_profile\n";
-        return 1;
-      }
-
-      options.freqProfile.minFrequencyHz = min;
-      options.freqProfile.resonantFrequencyHz = res;
-      options.freqProfile.maxFrequencyHz = max;
-    } else {
-      LOG(ERROR) << "--freq_profile must have exactly 3 comma-separated "
-                    "numbers (min,resonant,max).\n";
-      return 1;
-    }
+  if (!ParseFreqProfileFlag(absl::GetFlag(FLAGS_freq_profile),
+                            &options.freqProfile)) {
+    return 1;
   }
 
   if (options.pcmFile.empty() || options.outputFile.empty()) {

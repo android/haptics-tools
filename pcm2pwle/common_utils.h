@@ -88,7 +88,8 @@ double SharpnessToFreq(
     double sharpness, const FreqProfileObject& freqProfile = kPwleFreqProfile);
 
 std::vector<AdvancedPwlePoint> GenerateAdvancedPwle(
-    const std::vector<ControlPoint>& controlPoints);
+    const std::vector<ControlPoint>& controlPoints,
+    const FreqProfileObject& freqProfile = kPwleFreqProfile);
 
 std::vector<BasicPwlePoint> GenerateBasicPwle(
     const std::vector<ControlPoint>& controlPoints,
@@ -97,7 +98,7 @@ std::vector<BasicPwlePoint> GenerateBasicPwle(
 struct PresetEvent {
   double time;
   std::string presetEnum;
-  double intensity;
+  double scale;
 };
 
 std::string GenerateHapticsXml(
@@ -108,7 +109,8 @@ std::string GenerateHapticsXml(
 
 bool ParseHapticsXml(const std::string& xmlPath,
                      std::vector<std::vector<ControlPoint>>* envelopes,
-                     std::string* pwleType, std::vector<PresetEvent>* presets);
+                     std::string* pwleType, std::vector<PresetEvent>* presets,
+                     const FreqProfileObject& freqProfile = kPwleFreqProfile);
 
 }  // namespace pcm2pwle
 

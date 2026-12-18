@@ -16,11 +16,13 @@ struct VisualizerOptions {
   std::string outputFile;
   std::optional<int> sampleRate;
   double cropS = -1.0;
+  FreqProfileObject freqProfile = kPwleFreqProfile;
 };
 
 std::vector<double> GeneratePcmFromPoints(
     const std::vector<ControlPoint>& points, int sampleRate,
-    std::string_view pwleType, const std::vector<PresetEvent>& presets = {});
+    std::string_view pwleType, const std::vector<PresetEvent>& presets = {},
+    const FreqProfileObject& freqProfile = kPwleFreqProfile);
 
 bool RunVisualization(const VisualizerOptions& options);
 

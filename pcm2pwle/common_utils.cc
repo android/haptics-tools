@@ -251,7 +251,8 @@ double SharpnessToFreq(double sharpness, const FreqProfileObject& freqProfile) {
 }
 
 std::vector<AdvancedPwlePoint> GenerateAdvancedPwle(
-    const std::vector<ControlPoint>& controlPoints) {
+    const std::vector<ControlPoint>& controlPoints,
+    const FreqProfileObject& freqProfile) {
   double maxAmp = 0.0;
   for (const auto& p : controlPoints) {
     if (p.amplitude.value_or(0.0) > maxAmp) {
@@ -276,6 +277,41 @@ std::vector<AdvancedPwlePoint> GenerateAdvancedPwle(
     double pDuration = (i == 0) ? 0.0 : (pTime - controlPoints[i - 1].time);
     pwlePoints.push_back({pAmp, pFreq, std::round(pDuration)});
   }
+
+  // Android PwleSegment.validate() requires strictly positive frequencies.
+  // Forward-fill zero frequencies from the last positive frequency so
+  // ramp-downs hold frequency constant, back-fill leading zeros from the first
+  // positive frequency, and fall back to the profile's resonant frequency if
+  // the entire waveform is silent. Skip index 0 (the unemitted t=0 anchor)
+  // during forward-fill so boundary filter noise does not leak into leading
+  // silence, then align index 0 with index 1.
+  double fallbackFreq = (std::isfinite(freqProfile.resonantFrequencyHz) &&
+                         freqProfile.resonantFrequencyHz > 0.0)
+                            ? freqProfile.resonantFrequencyHz
+                            : kPwleFreqProfile.resonantFrequencyHz;
+  double lastPosFreq = 0.0;
+  for (size_t i = 1; i < pwlePoints.size(); ++i) {
+    if (std::isfinite(pwlePoints[i].frequency) &&
+        pwlePoints[i].frequency > 0.0) {
+      lastPosFreq = pwlePoints[i].frequency;
+    } else if (lastPosFreq > 0.0) {
+      pwlePoints[i].frequency = lastPosFreq;
+    }
+  }
+  double nextPosFreq = fallbackFreq;
+  for (size_t i = pwlePoints.size(); i-- > 1;) {
+    if (std::isfinite(pwlePoints[i].frequency) &&
+        pwlePoints[i].frequency > 0.0) {
+      nextPosFreq = pwlePoints[i].frequency;
+    } else {
+      pwlePoints[i].frequency = nextPosFreq;
+    }
+  }
+  if (!pwlePoints.empty()) {
+    pwlePoints[0].frequency =
+        pwlePoints.size() > 1 ? pwlePoints[1].frequency : fallbackFreq;
+  }
+
   return pwlePoints;
 }
 
@@ -315,7 +351,7 @@ struct EventItem {
   std::string type;
   std::optional<BasicPwlePoint> basicPoint;
   std::optional<AdvancedPwlePoint> advPoint;
-  double intensity;
+  double scale;
 };
 
 static std::string formatFloat(double val) {
@@ -330,11 +366,73 @@ static std::string formatFloat(double val) {
 }
 
 static void addPwleXmlEvent(std::ostringstream& oss,
-                            const std::vector<EventItem>& piece,
-                            std::string_view pwleType, double startTime) {
+                            std::vector<EventItem> piece,
+                            std::string_view pwleType, double startTime,
+                            std::optional<double> maxEndTime = std::nullopt) {
   if (piece.size() <= 1) return;
-  oss << "    <event startTimeMillis=\"" << static_cast<int>(startTime)
-      << "\">\n";
+
+  constexpr int kMinDurMs = static_cast<int>(kMinDuration);
+  int startMs = static_cast<int>(startTime);
+  int pieceDurationMs = 0;
+  if (pwleType == "advanced_pwle") {
+    for (size_t i = 1; i < piece.size(); ++i) {
+      pieceDurationMs += static_cast<int>(piece[i].advPoint->duration);
+    }
+    if (piece.back().advPoint->amplitude != 0.0) {
+      int pieceEndMs = startMs + pieceDurationMs;
+      if (!maxEndTime.has_value() ||
+          pieceEndMs + kMinDurMs <= static_cast<int>(*maxEndTime)) {
+        EventItem endItem = piece.back();
+        endItem.time = pieceEndMs + kMinDurMs;
+        endItem.advPoint->amplitude = 0.0;
+        endItem.advPoint->duration = kMinDuration;
+        piece.push_back(endItem);
+      } else if (piece.size() >= 3) {
+        piece.back().advPoint->amplitude = 0.0;
+      } else if (static_cast<int>(*maxEndTime) - startMs >= 2 * kMinDurMs) {
+        int windowMs = static_cast<int>(*maxEndTime) - startMs;
+        int halfDur = windowMs / 2;
+        piece[1].advPoint->duration = halfDur;
+        EventItem endItem = piece[1];
+        endItem.time = startMs + windowMs;
+        endItem.advPoint->amplitude = 0.0;
+        endItem.advPoint->duration = windowMs - halfDur;
+        piece.push_back(endItem);
+      } else {
+        return;
+      }
+    }
+  } else {
+    for (size_t i = 1; i < piece.size(); ++i) {
+      pieceDurationMs += static_cast<int>(piece[i].basicPoint->duration);
+    }
+    if (piece.back().basicPoint->intensity != 0.0) {
+      int pieceEndMs = startMs + pieceDurationMs;
+      if (!maxEndTime.has_value() ||
+          pieceEndMs + kMinDurMs <= static_cast<int>(*maxEndTime)) {
+        EventItem endItem = piece.back();
+        endItem.time = pieceEndMs + kMinDurMs;
+        endItem.basicPoint->intensity = 0.0;
+        endItem.basicPoint->duration = kMinDuration;
+        piece.push_back(endItem);
+      } else if (piece.size() >= 3) {
+        piece.back().basicPoint->intensity = 0.0;
+      } else if (static_cast<int>(*maxEndTime) - startMs >= 2 * kMinDurMs) {
+        int windowMs = static_cast<int>(*maxEndTime) - startMs;
+        int halfDur = windowMs / 2;
+        piece[1].basicPoint->duration = halfDur;
+        EventItem endItem = piece[1];
+        endItem.time = startMs + windowMs;
+        endItem.basicPoint->intensity = 0.0;
+        endItem.basicPoint->duration = windowMs - halfDur;
+        piece.push_back(endItem);
+      } else {
+        return;
+      }
+    }
+  }
+
+  oss << "    <event startTimeMillis=\"" << startMs << "\">\n";
   if (pwleType == "advanced_pwle") {
     double initFreq = piece[1].advPoint->frequency;
     oss << "      <advancedEnvelope initialFrequency=\""
@@ -380,9 +478,9 @@ std::string GenerateHapticsXml(
     }
   }
 
-  for (const auto& [startTime, intensity] : presetInsertPoints) {
+  for (const auto& [startTime, scale] : presetInsertPoints) {
     events.push_back(
-        {startTime, "preset", std::nullopt, std::nullopt, intensity});
+        {startTime, "preset", std::nullopt, std::nullopt, scale});
   }
 
   std::sort(events.begin(), events.end(),
@@ -402,13 +500,13 @@ std::string GenerateHapticsXml(
   for (const auto& ev : events) {
     if (ev.type == "preset") {
       if (!currentPiece.empty()) {
-        addPwleXmlEvent(oss, currentPiece, pwleType, lastPwleTime);
+        addPwleXmlEvent(oss, currentPiece, pwleType, lastPwleTime, ev.time);
         currentPiece.clear();
       }
       oss << "    <event startTimeMillis=\"" << static_cast<int>(ev.time)
           << "\">\n";
-      oss << "      <preset presetEnum=\"CLICK\" intensity=\""
-          << formatFloat(ev.intensity) << "\"/>\n";
+      oss << "      <preset presetEnum=\"CLICK\" scale=\""
+          << formatFloat(ev.scale) << "\"/>\n";
       oss << "    </event>\n";
     } else {
       if (currentPiece.empty()) {
@@ -470,7 +568,7 @@ struct XmlTag {
     for (const auto& a : attrs) {
       if (a.key == key) {
         double v = default_val;
-        if (absl::SimpleAtod(a.val, &v)) return v;
+        if (absl::SimpleAtod(a.val, &v) && std::isfinite(v)) return v;
         return default_val;
       }
     }
@@ -600,7 +698,8 @@ std::vector<XmlTag> parseXmlTags(absl::string_view s) {
 
 bool ParseHapticsXml(const std::string& xmlPath,
                      std::vector<std::vector<ControlPoint>>* envelopes,
-                     std::string* pwleType, std::vector<PresetEvent>* presets) {
+                     std::string* pwleType, std::vector<PresetEvent>* presets,
+                     const FreqProfileObject& freqProfile) {
   std::ifstream in(xmlPath);
   if (!in.is_open()) return false;
   std::string content((std::istreambuf_iterator<char>(in)),
@@ -644,7 +743,7 @@ bool ParseHapticsXml(const std::string& xmlPath,
         ControlPoint initPt;
         initPt.time = startTime;
         initPt.amplitude = 0.0;
-        initPt.frequency = SharpnessToFreq(initialSharpness);
+        initPt.frequency = SharpnessToFreq(initialSharpness, freqProfile);
         currentEnv.push_back(initPt);
         currTime = startTime;
         if (tag.is_self_closing) {
@@ -687,7 +786,7 @@ bool ParseHapticsXml(const std::string& xmlPath,
         ControlPoint cp;
         cp.time = currTime;
         cp.amplitude = intensity;
-        cp.frequency = SharpnessToFreq(sharpness);
+        cp.frequency = SharpnessToFreq(sharpness, freqProfile);
         currentEnv.push_back(cp);
       } else if (activeEnvType == "advanced") {
         double amplitude = tag.GetAttrDouble("amplitude", 0.0);
@@ -700,15 +799,16 @@ bool ParseHapticsXml(const std::string& xmlPath,
       }
     } else if (inEvent && !tag.is_closing && tag.name == "preset") {
       std::string presetEnum = tag.GetAttrStr("presetEnum").value_or("");
-      double presetIntensity = tag.GetAttrDouble("intensity", 1.0);
-      presets->push_back({startTime, presetEnum, presetIntensity});
+      double presetScale = tag.GetAttrDouble("scale", 1.0);
+      presets->push_back({startTime, presetEnum, presetScale});
     }
   }
 
   std::sort(envelopes->begin(), envelopes->end(),
             [](const std::vector<ControlPoint>& a,
                const std::vector<ControlPoint>& b) {
-              if (a.empty() || b.empty()) return false;
+              if (a.empty() != b.empty()) return a.empty();
+              if (a.empty()) return false;
               return a[0].time < b[0].time;
             });
 

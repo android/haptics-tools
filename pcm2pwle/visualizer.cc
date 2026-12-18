@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -50,8 +51,10 @@ const absl::flat_hash_map<std::string, PresetSpec>& GetPresetSpecs() {
 
 std::vector<double> GeneratePcmFromPoints(
     const std::vector<ControlPoint>& points, int sampleRate,
-    std::string_view pwleType, const std::vector<PresetEvent>& presets) {
+    std::string_view pwleType, const std::vector<PresetEvent>& presets,
+    const FreqProfileObject& freqProfile) {
   std::vector<double> samples;
+  if (sampleRate <= 0) return samples;
   if (!points.empty() && points[0].time > 0.0) {
     int silentSamples = static_cast<int>(sampleRate * points[0].time / 1000.0);
     samples.resize(silentSamples, 0.0);
@@ -84,7 +87,10 @@ std::vector<double> GeneratePcmFromPoints(
   }
 
   if (!presets.empty()) {
-    double baseResonantFreq = kPwleFreqProfile.resonantFrequencyHz;
+    double baseResonantFreq = (std::isfinite(freqProfile.resonantFrequencyHz) &&
+                               freqProfile.resonantFrequencyHz > 0.0)
+                                  ? freqProfile.resonantFrequencyHz
+                                  : kPwleFreqProfile.resonantFrequencyHz;
     const auto& specs = GetPresetSpecs();
 
     for (const auto& preset : presets) {
@@ -93,14 +99,20 @@ std::vector<double> GeneratePcmFromPoints(
 
       double durationMs = spec.durationMs;
       double freq = baseResonantFreq * spec.freqFactor;
-      double intensity = preset.intensity * spec.intensityFactor;
+      double intensity = preset.scale * spec.intensityFactor;
 
-      int startSample = static_cast<int>(preset.time / 1000.0 * sampleRate);
+      double startSampleD = preset.time / 1000.0 * sampleRate;
       int burstLen = static_cast<int>(durationMs / 1000.0 * sampleRate);
+      if (burstLen <= 0 || !std::isfinite(startSampleD) || startSampleD < 0.0 ||
+          startSampleD >
+              static_cast<double>(std::numeric_limits<int>::max() - burstLen)) {
+        continue;
+      }
+      int startSample = static_cast<int>(startSampleD);
       int endSample = startSample + burstLen;
 
-      if (endSample > static_cast<int>(samples.size())) {
-        samples.resize(endSample, 0.0);
+      if (static_cast<size_t>(endSample) > samples.size()) {
+        samples.resize(static_cast<size_t>(endSample), 0.0);
       }
 
       double phaseOffset = -M_PI * freq * (durationMs / 1000.0);
@@ -290,7 +302,8 @@ bool RunVisualization(const VisualizerOptions& options) {
   std::vector<double> pcmReconstructed;
 
   if (!options.pwleFile.empty()) {
-    if (!ParseHapticsXml(options.pwleFile, &envelopes, &pwleType, &presets)) {
+    if (!ParseHapticsXml(options.pwleFile, &envelopes, &pwleType, &presets,
+                         options.freqProfile)) {
       LOG(ERROR) << "Failed to parse XML: " << options.pwleFile;
       return false;
     }
@@ -298,8 +311,8 @@ bool RunVisualization(const VisualizerOptions& options) {
     for (const auto& env : envelopes) {
       flatPoints.insert(flatPoints.end(), env.begin(), env.end());
     }
-    pcmReconstructed =
-        GeneratePcmFromPoints(flatPoints, sampleRate, pwleType, presets);
+    pcmReconstructed = GeneratePcmFromPoints(flatPoints, sampleRate, pwleType,
+                                             presets, options.freqProfile);
   }
 
   if (options.cropS > 0.0) {
@@ -355,7 +368,7 @@ bool RunVisualization(const VisualizerOptions& options) {
   int plotH = plotHeight - padT - padB;
 
   auto MapX = [&](double t) {
-    return padL + static_cast<int>((t / maxT) * plotW);
+    return padL + static_cast<int>(std::clamp(t / maxT, 0.0, 1.0) * plotW);
   };
 
   double maxFreq = 300.0;
@@ -366,14 +379,17 @@ bool RunVisualization(const VisualizerOptions& options) {
   }
 
   auto DrawMarkers = [&](int yOff, int plotType) {
-    // Zero line (middle of plot)
-    int zeroY = yOff + padT + plotH / 2;
-    svg << "<line x1=\"" << padL << "\" y1=\"" << zeroY << "\" x2=\""
-        << padL + plotW << "\" y2=\"" << zeroY
-        << "\" stroke=\"#ccc\" stroke-width=\"1\" stroke-dasharray=\"4\"/>\n";
-    for (int x = padL; x <= padL + plotW; x += 10) {
-      if (x + 5 <= padL + plotW)
-        DrawLine(pixels, width, height, x, zeroY, x + 5, zeroY, 200, 200, 200);
+    // Zero line (middle of plot, only for bipolar [-1, 1] PCM waveforms)
+    if (plotType == 1) {
+      int zeroY = yOff + padT + plotH / 2;
+      svg << "<line x1=\"" << padL << "\" y1=\"" << zeroY << "\" x2=\""
+          << padL + plotW << "\" y2=\"" << zeroY
+          << "\" stroke=\"#ccc\" stroke-width=\"1\" stroke-dasharray=\"4\"/>\n";
+      for (int x = padL; x <= padL + plotW; x += 10) {
+        if (x + 5 <= padL + plotW)
+          DrawLine(pixels, width, height, x, zeroY, x + 5, zeroY, 200, 200,
+                   200);
+      }
     }
 
     // Y-axis markers
@@ -535,8 +551,8 @@ bool RunVisualization(const VisualizerOptions& options) {
       double t1 = t0 + sp.durationMs / 1000.0;
       int x0 = MapX(t0);
       int x1 = std::max(x0 + 2, MapX(t1));
-      int barH =
-          static_cast<int>(pr.intensity * sp.intensityFactor * plotH * 0.9);
+      double scale = std::clamp(pr.scale, 0.0, 1.0);
+      int barH = static_cast<int>(scale * sp.intensityFactor * plotH * 0.9);
       int y0 = yOff + padT + plotH - barH;
       DrawRect(pixels, width, height, x0, y0, x1 - x0, barH, sp.r, sp.g, sp.b,
                true);
@@ -547,25 +563,30 @@ bool RunVisualization(const VisualizerOptions& options) {
 
     for (const auto& env : envelopes) {
       if (env.empty()) continue;
-      svg << "<path d=\"";
+      std::ostringstream ampPath;
+      std::ostringstream freqPath;
+      std::ostringstream markerRects;
       int prevAx = -1, prevAy = -1;
       int prevFx = -1, prevFy = -1;
       for (size_t i = 0; i < env.size(); ++i) {
         double t = env[i].time / 1000.0;
         int px = MapX(t);
-        double ampVal = env[i].amplitude.value_or(0.0);
-        double freqVal = env[i].frequency.value_or(0.0);
+        double ampVal = std::clamp(env[i].amplitude.value_or(0.0), 0.0, 1.0);
+        double freqVal =
+            std::clamp(env[i].frequency.value_or(0.0), 0.0, maxFreq);
         int pyAmp =
             yOff + padT + static_cast<int>((1.0 - ampVal * 0.9) * plotH);
         int pyFreq =
             yOff + padT +
             static_cast<int>((1.0 - (freqVal / maxFreq) * 0.9) * plotH);
 
-        if (i == 0) {
-          svg << "M " << px << " " << pyAmp << " ";
-        } else {
-          svg << "L " << px << " " << pyAmp << " ";
-        }
+        const char* cmd = (i == 0) ? "M " : "L ";
+        ampPath << cmd << px << " " << pyAmp << " ";
+        freqPath << cmd << px << " " << pyFreq << " ";
+        markerRects << "<rect x=\"" << (px - 2) << "\" y=\"" << (pyAmp - 2)
+                    << "\" width=\"5\" height=\"5\" fill=\"#d62728\"/>\n";
+        markerRects << "<rect x=\"" << (px - 2) << "\" y=\"" << (pyFreq - 2)
+                    << "\" width=\"5\" height=\"5\" fill=\"#2ca02c\"/>\n";
 
         if (prevAx != -1) {
           DrawLine(pixels, width, height, prevAx, prevAy, px, pyAmp, 214, 39,
@@ -582,7 +603,11 @@ bool RunVisualization(const VisualizerOptions& options) {
         prevFx = px;
         prevFy = pyFreq;
       }
-      svg << "\" fill=\"none\" stroke=\"#d62728\" stroke-width=\"2\"/>\n";
+      svg << "<path d=\"" << ampPath.str()
+          << "\" fill=\"none\" stroke=\"#d62728\" stroke-width=\"2\"/>\n";
+      svg << "<path d=\"" << freqPath.str()
+          << "\" fill=\"none\" stroke=\"#2ca02c\" stroke-width=\"2\"/>\n";
+      svg << markerRects.str();
     }
     ++currPlot;
   }
